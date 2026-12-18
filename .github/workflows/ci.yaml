@@ -1,18 +1,10 @@
 name: CI
-
-on:
-  pull_request:
-  push:
-    branches: ["**"]
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
-
 defaults:
   run:
     shell: bash
-
 jobs:
   prepare:
     name: Prepare
@@ -22,55 +14,33 @@ jobs:
       cache-key: ${{ steps.cache.outputs.key }}
       cache-path: ${{ steps.cache.outputs.path }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup npm
+      uses: ./.github/actions/npm-setup
+    - name: Compute cache key & path
+      id: cache
+      run: "# Key\necho \"key=${{ runner.os }}-node-20-dist-${{ hashFiles('libs/**/src/**','packages/**/src/**','**/tsconfig*.json','**/package-lock.json') }}\" >> $GITHUB_OUTPUT\n\n# Path\n{\n  echo 'path<<EOF'\n  echo 'libs/**/dist'\n  echo 'node_modules/.prisma'\n  echo 'EOF'\n} >> \"$GITHUB_OUTPUT\"\n"
+    - name: Restore prepare cache
+      id: restore-prepare-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.cache.outputs.path }}
+        key: ${{ steps.cache.outputs.key }}
+    - name: Run generate:static
+      if: steps.restore-libs-cache.outputs.cache-hit != 'true'
+      run: npm run generate:static
+    - name: Build libs
+      if: steps.restore-libs-cache.outputs.cache-hit != 'true'
+      run: npm run build:libs
+    - name: Read build matrix
+      id: read-matrix
+      shell: bash
+      run: 'MATRIX=$(cat ./.github/build.matrix.json | jq -c .)
 
-      # Node + caches + npm ci (only on cache miss)
-      - name: Setup npm
-        uses: ./.github/actions/npm-setup
+        echo "matrix=${MATRIX}" >> $GITHUB_OUTPUT
 
-      # Compute a cache key that changes when lib sources / tsconfig / lockfile change
-      - name: Compute cache key & path
-        id: cache
-        run: |
-          # Key
-          echo "key=${{ runner.os }}-node-20-dist-${{ hashFiles('libs/**/src/**','packages/**/src/**','**/tsconfig*.json','**/package-lock.json') }}" >> $GITHUB_OUTPUT
-
-          # Path
-          {
-            echo 'path<<EOF'
-            echo 'libs/**/dist'
-            echo 'node_modules/.prisma'
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      # Try to restore dist; on cache miss, we'll build and generate here once, and store
-      # the results to cache upon completion
-      - name: Restore prepare cache
-        id: restore-prepare-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.cache.outputs.path }}
-          key: ${{ steps.cache.outputs.key }}
-          
-      # Run generate:static once for downstrea jobs, unless cached
-      - name: Run generate:static
-        if: steps.restore-libs-cache.outputs.cache-hit != 'true'
-        run: npm run generate:static
-
-      # Build shared libs once for downstream jobs that need compiled deps
-      - name: Build libs
-        if: steps.restore-libs-cache.outputs.cache-hit != 'true'
-        run: npm run build:libs
-
-      # Read build matrix (later used to run jobs in parallel, per package)
-      - name: Read build matrix
-        id: read-matrix
-        shell: bash
-        run: |
-          MATRIX=$(cat ./.github/build.matrix.json | jq -c .)
-          echo "matrix=${MATRIX}" >> $GITHUB_OUTPUT
-
+        '
   lint:
     name: ${{ matrix.package }} - Lint
     needs: prepare
@@ -80,21 +50,17 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/npm-setup
-
-      - name: Restore Cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ needs.prepare.outputs.cache-path }}
-          key: ${{ needs.prepare.outputs.cache-key }}
-
-      - name: Run Lint
-        run: npm run --workspace ${{ matrix.package }} lint
-
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup
+      uses: ./.github/actions/npm-setup
+    - name: Restore Cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ needs.prepare.outputs.cache-path }}
+        key: ${{ needs.prepare.outputs.cache-key }}
+    - name: Run Lint
+      run: npm run --workspace ${{ matrix.package }} lint
   prettier:
     name: ${{ matrix.package }} - Prettier check
     needs: prepare
@@ -104,15 +70,12 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup
-        uses: ./.github/actions/npm-setup
-
-      - name: Run Prettier
-        run: npm run --workspace ${{ matrix.package }} prettier
-
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup
+      uses: ./.github/actions/npm-setup
+    - name: Run Prettier
+      run: npm run --workspace ${{ matrix.package }} prettier
   typecheck:
     name: ${{ matrix.package }} - Typecheck
     needs: prepare
@@ -122,21 +85,17 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
- 
-      - name: Setup
-        uses: ./.github/actions/npm-setup
-      
-      - name: Restore Cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ needs.prepare.outputs.cache-path }}
-          key: ${{ needs.prepare.outputs.cache-key }}
-
-      - name: Run Typecheck
-        run: npm run --workspace ${{ matrix.package }} typecheck
-
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup
+      uses: ./.github/actions/npm-setup
+    - name: Restore Cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ needs.prepare.outputs.cache-path }}
+        key: ${{ needs.prepare.outputs.cache-key }}
+    - name: Run Typecheck
+      run: npm run --workspace ${{ matrix.package }} typecheck
   build:
     name: ${{ matrix.package }} - Build
     needs: prepare
@@ -146,22 +105,17 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
- 
-      - name: Setup
-        uses: ./.github/actions/npm-setup
-      
-      - name: Restore Cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ needs.prepare.outputs.cache-path }}
-          key: ${{ needs.prepare.outputs.cache-key }}
-
-      - name: Build
-        run: npm run --workspace ${{ matrix.package }} build
-
-
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup
+      uses: ./.github/actions/npm-setup
+    - name: Restore Cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ needs.prepare.outputs.cache-path }}
+        key: ${{ needs.prepare.outputs.cache-key }}
+    - name: Build
+      run: npm run --workspace ${{ matrix.package }} build
   test:
     name: ${{ matrix.package }} - Run Tests
     needs: prepare
@@ -171,17 +125,20 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
- 
-      - name: Setup
-        uses: ./.github/actions/npm-setup
-      
-      - name: Restore Cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ needs.prepare.outputs.cache-path }}
-          key: ${{ needs.prepare.outputs.cache-key }}
-
-      - name: Run tests
-        run: npm run --workspace "${{ matrix.package }}" test --if-present
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup
+      uses: ./.github/actions/npm-setup
+    - name: Restore Cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ needs.prepare.outputs.cache-path }}
+        key: ${{ needs.prepare.outputs.cache-key }}
+    - name: Run tests
+      run: npm run --workspace "${{ matrix.package }}" test --if-present
+'on':
+  pull_request: null
+  push:
+    branches:
+    - '**'
+  workflow_dispatch: null
